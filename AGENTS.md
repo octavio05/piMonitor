@@ -41,9 +41,13 @@ Las consultas del panel (`aplicacion/consultas.py`) no pasan por el agregado. Lo
 
 Los textos de estado de energía que muestran la tarjeta «Temperatura» y su leyenda, y sus condiciones, se definen solo en `dominio/energia.py` (`EstadoEnergia`, en orden de prioridad). No los repitas en `panel.html`.
 
+## Despliegue
+
+El `Jenkinsfile` pasa las pruebas y envía la versión a `~/piMonitor/versiones/` en la Pi, donde `despliegue/activar.sh` la activa como servicio de usuario (`despliegue/pimonitor.service`) y vuelve a la anterior si no funciona. `activar.sh` y la etapa Desplegar deben funcionar en `sh` POSIX (dash). La dirección, la clave y la configuración de la Pi están en credenciales de Jenkins, nunca en git. `activar.sh` depende del campo `conectado` de `/api/estado`: si lo cambias, cámbialo también ahí. `tests/test_despliegue.py` lo prueba todo sin la Pi.
+
 ## Restricciones
 
-- **Solo lectura en la Pi.** Es una Pi 3 con 904 MB de RAM que aloja bots importantes. No instales, copies ni modifiques nada en ella por tu cuenta. El modo nativo lo despliega el usuario; aun así, piMonitor solo lee el sistema y escribe únicamente en su propia carpeta `datos/`.
+- **Solo lectura en la Pi.** Es una Pi 3 con 904 MB de RAM que aloja bots importantes. No instales, copies ni modifiques nada en ella por tu cuenta. El modo nativo lo despliega el usuario, a mano o lanzando el trabajo de Jenkins (no lo lances tú sin que lo pida); aun así, piMonitor solo lee el sistema y escribe únicamente en su propia carpeta `datos/`.
 - **Consultas ligeras.** Se mantiene un único `sh` permanente, a través de una sola conexión SSH o en la propia Pi (`GUION` en `raspberry.py`), que recibe órdenes `F` (rápida) y `L` (lenta) y responde hasta la línea `FIN`. La rápida se limita a `/proc`, `/sys` y `vcgencmd`; lo más costoso va en la lenta. Docker se consulta por su socket porque `docker ps` tardó 1,9 s.
 - **Límites de tiempo.** El adaptador espera 20 s la rápida y 30 s la lenta. En `GUION`, cada programa tiene su límite (3 s `vcgencmd` y cada `systemctl`, 5 s `df`, 8 s `curl`): la suma de la lenta, 16 s más 3 por servicio, debe caber en los 30 s. Usa `timeout --foreground`: así `cerrar()` alcanza al matar el grupo de procesos todo lo que esté en marcha.
 - **Errores de conexión.** El adaptador de la Pi los convierte en `PiInaccesible`, que provoca desconexión y reintento. Cualquier otra excepción cierra el programa a propósito, para no mostrar datos viejos como actuales.

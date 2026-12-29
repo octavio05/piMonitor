@@ -64,6 +64,83 @@ El modo se elige solo, según `destino_ssh`, y se indica en la terminal al arran
    Con la sesión abierta, entra desde el PC en <http://127.0.0.1:8765>. El puerto del PC
    debe ser también el 8765; con otro, el panel responde «Prohibido».
 
+## Despliegue con Jenkins
+
+En lugar de copiar el proyecto a mano, un Jenkins en Docker en tu PC puede instalarlo en la
+Pi en modo nativo. El `Jenkinsfile` pasa las pruebas, envía la versión a
+`~/piMonitor/versiones/` y la arranca como servicio de usuario, que también se inicia con la
+Pi. Si no funciona en 60 s, vuelve a la versión anterior. El histórico se conserva en
+`~/piMonitor/datos/`.
+
+Preparación, solo la primera vez:
+
+1. Añade Python a Jenkins, porque la imagen oficial no lo trae y las pruebas lo necesitan. Su
+   `docker-compose.yml` debería quedar así:
+
+   ```yaml
+   services:
+     jenkins:
+       build:
+         dockerfile_inline: |
+           FROM jenkins/jenkins:lts
+           USER root
+           RUN apt-get update \
+               && apt-get install -y --no-install-recommends python3 \
+               && rm -rf /var/lib/apt/lists/*
+           USER jenkins
+       container_name: jenkins
+       restart: unless-stopped
+       ports:
+         - "127.0.0.1:8080:8080"   # solo accesible desde este PC
+         - "127.0.0.1:50000:50000" # solo hace falta con agentes externos
+       volumes:
+         - jenkins_home:/var/jenkins_home
+
+   volumes:
+     jenkins_home:
+   ```
+
+   `build` sustituye a la línea `image:`. Si ya tenías Jenkins, conserva el nombre de tu
+   volumen: ahí están sus trabajos y credenciales. Recréalo desde la carpeta de ese archivo:
+
+       docker compose up -d --build
+
+   Para actualizar Jenkins más adelante: `docker compose build --pull && docker compose up -d`.
+
+2. En el PC, crea una clave solo para Jenkins, sin frase de paso, y autorízala en la Pi:
+
+       ssh-keygen -t ed25519 -N "" -f ~/.ssh/pimonitor_jenkins
+       ssh-copy-id -i ~/.ssh/pimonitor_jenkins.pub usuario@192.168.1.10
+
+3. En Jenkins, crea estas credenciales:
+
+   | Identificador | Tipo | Contenido |
+   |---|---|---|
+   | `pimonitor-ssh` | SSH Username with private key | Tu usuario de la Pi y la clave privada. Marca «Treat username as secret» para que no salga en el registro |
+   | `pimonitor-host` | Secret text | La dirección IP de la Pi |
+   | `pimonitor-configuracion` | Secret file | Un `configuracion.toml` para la Pi, con `destino_ssh = ""` |
+
+4. Borra del PC la clave privada, que ya está en Jenkins: `rm ~/.ssh/pimonitor_jenkins`.
+
+Para desplegar, pulsa «Construir ahora» en el trabajo de Jenkins. Si has arrancado piMonitor
+a mano en la Pi, ciérralo antes: usa el mismo puerto. Para ver el panel, cierra también el del
+PC, abre el túnel y entra en <http://127.0.0.1:8765>:
+
+    ssh -L 8765:127.0.0.1:8765 usuario@192.168.1.10
+
+En la Pi, para consultar el estado y el registro, o pararlo:
+
+    systemctl --user status pimonitor
+    journalctl --user -u pimonitor
+    systemctl --user stop pimonitor            # hasta que se reinicie la Pi
+    systemctl --user disable --now pimonitor   # hasta el próximo despliegue
+
+Ten en cuenta:
+
+- En modo nativo nadie te avisa si se cae la Pi, porque piMonitor cae con ella.
+- Quien controle Jenkins puede entrar en la Pi. Por eso el `docker-compose.yml` de arriba
+  publica sus puertos solo en tu PC.
+
 ## En los dos modos
 
 - Solo vigila y avisa mientras está en marcha. Ciérralo con Ctrl+C. En modo nativo, si lo

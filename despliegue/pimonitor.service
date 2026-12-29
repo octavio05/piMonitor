@@ -1,0 +1,22 @@
+# Servicio de usuario en la Raspberry Pi. Lo instala activar.sh en ~/.config/systemd/user/.
+[Unit]
+Description=piMonitor, panel de la Raspberry Pi
+# Tras 5 arranques en 5 minutos, deja de reintentar.
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+WorkingDirectory=%h/piMonitor/actual
+ExecStart=/usr/bin/python3 -m pimonitor
+Environment=PYTHONUNBUFFERED=1
+Restart=on-failure
+RestartSec=10
+# SIGTERM solo al proceso principal, que cierra el resto y guarda el histórico pendiente.
+KillMode=mixed
+TimeoutStopSec=30
+# La Pi aloja bots importantes: piMonitor no debe quitarles recursos.
+MemoryMax=80M
+Nice=10
+
+[Install]
+WantedBy=default.target

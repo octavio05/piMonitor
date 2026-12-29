@@ -1,3 +1,4 @@
 datos/
 __pycache__/
 configuracion.toml
+configuracion-pi.toml
