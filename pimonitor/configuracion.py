@@ -1,0 +1,69 @@
+"""Ajustes del programa. Los datos propios de cada instalación están en `configuracion.toml`, fuera de git."""
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path
+
+from .dominio.politica import Politica
+
+RAIZ = Path(__file__).resolve().parent.parent
+ARCHIVO = RAIZ / "configuracion.toml"
+PUERTO = 8765
+CADA = 5                # segundos: temperatura, CPU, memoria y red
+CADA_INVENTARIO = 30    # segundos: discos, servicios y contenedores
+DIAS_HISTORICO = 30
+BASE_DATOS = RAIZ / "datos" / "historico.db"
+
+LISTAS = ("discos", "servicios", "contenedores", "fallos_conocidos")
+
+
+class ConfiguracionInvalida(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Configuracion:
+    destino_ssh: str
+    politica: Politica
+
+
+def cargar(ruta: Path = ARCHIVO) -> Configuracion:
+    """Lanza ConfiguracionInvalida, con un mensaje para el usuario, si falta algo o no es válido."""
+    try:
+        with open(ruta, "rb") as f:
+            datos = tomllib.load(f)
+    except FileNotFoundError:
+        raise ConfiguracionInvalida(
+            f"Falta {ruta}. Copia configuracion.ejemplo.toml con ese nombre y pon tus datos.") from None
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
+        raise ConfiguracionInvalida(f"No puedo leer {ruta}: {e}") from None
+
+    _comprobar_claves(datos, ("conexion", "vigilancia"), "el archivo")
+    conexion, vigilancia = datos["conexion"], datos["vigilancia"]
+    _comprobar_claves(conexion, ("destino_ssh",), "[conexion]")
+    _comprobar_claves(vigilancia, LISTAS, "[vigilancia]")
+
+    destino = conexion["destino_ssh"]
+    # Con un guion inicial, ssh lo tomaría por una opción.
+    if not isinstance(destino, str) or not destino.strip() or destino.startswith("-"):
+        raise ConfiguracionInvalida('«destino_ssh» debe ser un texto como "usuario@192.168.1.10".')
+    for clave in LISTAS:
+        valor = vigilancia[clave]
+        if not isinstance(valor, list) or not all(isinstance(x, str) and x for x in valor):
+            raise ConfiguracionInvalida(f"«{clave}» debe ser una lista de textos entre comillas.")
+    if not vigilancia["discos"]:
+        raise ConfiguracionInvalida('«discos» necesita al menos uno, por ejemplo "/".')
+    return Configuracion(destino, Politica(
+        discos=tuple(vigilancia["discos"]),
+        servicios=tuple(vigilancia["servicios"]),
+        contenedores=tuple(vigilancia["contenedores"]),
+        fallos_conocidos=frozenset(vigilancia["fallos_conocidos"])))
+
+
+def _comprobar_claves(tabla, esperadas: tuple[str, ...], donde: str) -> None:
+    if not isinstance(tabla, dict):
+        raise ConfiguracionInvalida(f"{donde} debe ser una sección.")
+    if faltan := [c for c in esperadas if c not in tabla]:
+        raise ConfiguracionInvalida(f"Falta en {donde}: {', '.join(faltan)}.")
+    # Así una errata no pasa inadvertida.
+    if sobran := [c for c in tabla if c not in esperadas]:
+        raise ConfiguracionInvalida(f"No reconozco en {donde}: {', '.join(sobran)}.")

@@ -1,0 +1,19 @@
+{
+  "skills": {
+    "clean-ddd-hexagonal": {
+      "commit": "d8b6602e1a6211540ceb785b46312fb4323944c6",
+      "computedHash": "8a985ccd4691b4d3a2f95069be2302e9927ac13592b4d1906520a599a7e31b8d",
+      "skillPath": "skills/clean-ddd-hexagonal/SKILL.md",
+      "source": "ccheney/robust-skills",
+      "sourceType": "github"
+    },
+    "frontend-design": {
+      "commit": "719bc4d770751e89b8937629f83a2f87bcdef070",
+      "computedHash": "83485963700bcf11d5bf78118facb301676b69d918fee2e45a95e7f1a2840f6c",
+      "skillPath": "skills/frontend-design/SKILL.md",
+      "source": "anthropics/skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>piMonitor</title>
+<link rel="icon" href="data:,">
+<style>
+:root{color-scheme:light;--fondo:#f4f5f4;--sup:#fff;--tinta:#191919;--tinta2:#606060;--linea:#e2e4e2;
+--s1:#257de0;--s2:#f47230;--ok:#008a17;--aviso:#9a6200;--critico:#c42f30}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--fondo:#101110;--sup:#191919;--tinta:#efefef;--tinta2:#a4a4a4;
+--linea:#303230;--s1:#338ced;--s2:#e76624;--ok:#0aac23;--aviso:#dfa02c;--critico:#f07475}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--fondo);color:var(--tinta);font:15px/1.45 system-ui,sans-serif}
+main{max-width:1180px;margin:auto;padding:24px 20px 48px}
+header{display:flex;flex-wrap:wrap;gap:4px 20px;align-items:baseline;margin-bottom:16px}
+h1{font-size:20px;margin:0}h2{font-size:15px;margin:0 0 10px}
+.sec{color:var(--tinta2);font-size:13px}#hora{margin-left:auto}
+.ok{color:var(--ok)}.aviso{color:var(--aviso)}.critico{color:var(--critico)}
+#problemas{list-style:none;margin:0 0 16px;padding:0}
+#problemas li{background:var(--sup);border:1px solid currentColor;border-radius:8px;padding:9px 14px;margin-bottom:6px;font-weight:600}
+.rejilla{display:grid;gap:14px;margin-bottom:14px}
+.datos{grid-template-columns:repeat(auto-fit,minmax(215px,1fr));grid-auto-rows:1fr}
+@media(min-width:1000px){.datos{grid-template-columns:repeat(4,1fr)}}
+.dos{grid-template-columns:repeat(auto-fit,minmax(min(100%,430px),1fr))}
+.tres{grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
+.caja{background:var(--sup);border:1px solid var(--linea);border-radius:10px;padding:14px 16px;min-width:0}
+.valor{font-size:28px;font-weight:600;line-height:1.25}
+.barra{position:relative;height:6px;border-radius:3px;background:var(--linea);margin:7px 0 5px;overflow:hidden}
+.barra i{display:block;height:100%;background:var(--s1)}
+.barra .dentro{position:absolute;inset:0 auto 0 0;background:var(--s2);border-right:2px solid var(--sup)}
+.color{display:flex;gap:6px}.color i{flex:none;width:10px;height:10px;margin-top:4px;border-radius:2px}
+.barra.aviso i{background:var(--aviso)}
+.viejo{opacity:.5}
+fieldset{border:0;padding:0;margin:22px 0 12px;display:flex;gap:6px;flex-wrap:wrap}
+fieldset button{font:inherit;font-size:13px;padding:5px 13px;border:1px solid var(--linea);border-radius:7px;background:var(--sup);color:var(--tinta);cursor:pointer}
+fieldset button[aria-pressed=true]{background:var(--tinta);color:var(--sup)}
+:focus-visible{outline:2px solid var(--s1);outline-offset:2px}
+.graf{position:relative}.graf h2{display:flex;flex-wrap:wrap;gap:2px 14px;align-items:baseline}
+.ley{font-weight:400;font-size:13px;color:var(--tinta2)}
+.ley i,.tip i{display:inline-block;width:14px;height:2px;vertical-align:middle;margin-right:5px}
+svg{display:block;width:100%;height:170px;touch-action:pan-y}
+svg text{fill:var(--tinta2);font-size:11px}
+.tip{position:absolute;pointer-events:none;background:var(--sup);border:1px solid var(--linea);border-radius:7px;padding:6px 10px;font-size:12px;box-shadow:0 3px 12px #0003;white-space:nowrap;z-index:2}
+.lista{list-style:none;margin:0;padding:0}
+.lista li{display:flex;justify-content:space-between;gap:12px;padding:5px 0;border-top:1px solid var(--linea);font-size:14px}
+.lista li:first-child{border:0}.lista span:first-child{overflow-wrap:anywhere}.lista span:last-child{text-align:right;flex-shrink:0}
+#eventos{max-height:290px;overflow:auto}#eventos li{justify-content:flex-start}#eventos span:last-child{text-align:left;flex-shrink:1}
+#eventos time{color:var(--tinta2);flex:0 0 82px;font-variant-numeric:tabular-nums}
+details{margin-top:14px}summary{cursor:pointer}.tabla{overflow:auto;max-height:340px;margin-top:10px}
+table{border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums;width:100%}
+th,td{text-align:right;padding:4px 10px;border-bottom:1px solid var(--linea);white-space:nowrap}th:first-child,td:first-child{text-align:left}
+.leyenda p{margin:10px 0}.leyenda th,.leyenda td{text-align:left;vertical-align:top;white-space:normal}
+</style></head><body><main>
+<header><h1>Raspberry Pi</h1><strong id="resumen" role="status">Conectando…</strong><span id="hora" class="sec"></span></header>
+<ul id="problemas"></ul>
+<div id="vivo"><div class="rejilla datos" id="datos"></div></div>
+<details class="caja leyenda"><summary>Leyenda de temperatura</summary>
+<p class="sec">Texto bajo el número. Si se cumplen varias condiciones, solo sale la primera de esta lista.</p>
+<table><thead><tr><th scope="col">Texto</th><th scope="col">Cuándo aparece</th></tr></thead><tbody id="leyenda"></tbody></table>
+<p class="sec">Color del número: normal por debajo de <span id="hasta-aviso">–</span> °C, <strong class="aviso">ámbar</strong> desde <span id="desde-aviso">–</span> °C y <strong class="critico">rojo</strong> desde <span id="desde-critico">–</span> °C.</p>
+</details>
+<fieldset id="rangos" aria-label="Periodo de las gráficas"></fieldset>
+<div class="rejilla dos" id="graficas"></div>
+<div class="rejilla tres">
+<section class="caja"><h2>Servicios</h2><ul class="lista" id="servicios"></ul></section>
+<section class="caja"><h2>Contenedores</h2><ul class="lista" id="contenedores"></ul></section>
+<section class="caja"><h2>Sucesos</h2><ul class="lista" id="eventos"></ul></section>
+</div>
+<details class="caja" id="historico"><summary>Ver el histórico en una tabla</summary><div class="tabla"><table id="tabla"></table></div></details>
+</main><script>
+const $=i=>document.getElementById(i)
+const el=(n,c,...h)=>{const e=document.createElement(n);if(c)e.className=c;e.append(...h.filter(x=>x!=null));return e}
+const sv=(n,a,...h)=>{const e=document.createElementNS('http://www.w3.org/2000/svg',n);for(const k in a)e.setAttribute(k,a[k]);e.append(...h);return e}
+const num=(v,d=0)=>v==null?'–':v.toLocaleString('es-ES',{minimumFractionDigits:d,maximumFractionDigits:d})
+const hora=(t,o)=>new Date(t*1000).toLocaleString('es-ES',o)
+const HM={hour:'2-digit',minute:'2-digit'},DHM={day:'2-digit',month:'2-digit',...HM}
+let limites={temp:75}
+
+// ---- Estado actual ----
+// `dentro` es otro porcentaje, dibujado en un segundo color sobre el primero.
+function dato(titulo,valor,nota,pct,mal,dentro){
+  const c=el('div','caja',el('div','sec',titulo),el('div','valor '+(mal||''),valor))
+  if(pct!=null){const i=el('i');i.style.width=Math.min(100,pct)+'%';const b=el('div','barra '+(mal||''),i)
+    if(dentro!=null){const j=el('i','dentro');j.style.width=Math.min(100,dentro)+'%';b.append(j)}
+    c.append(b)}
+  c.append(el('div','sec',nota));return c}
+const color=(c,texto)=>{const i=el('i');i.style.background=`var(${c})`;return el('div','color',i,el('span','',texto))}
+function datoSwap(r){
+  const pct=v=>r.swap_total?100*v/r.swap_total:0,tarjeta=(nota,dentro)=>dato('Swap en uso',num(r.swap)+' MB',nota,pct(r.swap),'',dentro)
+  if(r.swap_ocupada==null)return tarjeta(`de ${num(r.swap_total)} MB`)
+  // La parte de la SD sale por diferencia para que la suma cuadre tras redondear.
+  const total=Math.round(r.swap_ocupada),ram=Math.round(r.swap_en_ram)
+  return tarjeta(el('div','',color('--s1',`Tamaño real: ${num(r.swap)} MB`),
+    color('--s2',`Ocupa: ${num(total)} MB (${num(ram)} RAM + ${num(total-ram)} SD)`)),pct(r.swap_ocupada))}
+function duracion(s){const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return d?`${d} d ${h} h`:h?`${h} h ${m} min`:`${m} min`}
+const fila=(a,b,c)=>el('li','',el('span','',a),el('span',c||'',b))
+function leyenda(textos){
+  $('leyenda').replaceChildren(...textos.map(x=>el('tr','',el('td','',x.texto),el('td','',x.cuando))))
+  $('hasta-aviso').textContent=$('desde-aviso').textContent=limites.temp.toLocaleString('es-ES')
+  $('desde-critico').textContent=limites.critica.toLocaleString('es-ES')}
+function pintar(e){
+  limites=e.limites;leyenda(e.leyenda_energia)
+  const r=e.medicion,l=e.inventario,p=e.problemas,res=$('resumen')
+  if(!e.conectado){res.className=e.error?'critico':'';res.textContent=e.error?'✕ Sin conexión: '+e.error:'Conectando…'}
+  else if(p.length){res.className=p.some(x=>x.nivel=='critico')?'critico':'aviso';res.textContent=p.length==1?'▲ 1 aviso':`▲ ${p.length} avisos`}
+  else{res.className='ok';res.textContent='● Todo en orden'}
+  $('hora').textContent=e.t?`Última lectura: ${hora(e.t,{hour:'2-digit',minute:'2-digit',second:'2-digit'})}, cada ${e.cada} s`:''
+  $('problemas').replaceChildren(...p.map(x=>el('li',x.nivel,(x.nivel=='critico'?'✕ ':'▲ ')+x.texto)))
+  $('vivo').className=e.conectado?'':'viejo'
+  if(r){const t=[
+    dato('Temperatura',num(r.temp,1)+' °C',r.energia,null,r.temp>=limites.critica?'critico':r.temp>=limites.temp?'aviso':''),
+    dato('CPU',num(r.cpu)+' %',`Espera de disco: ${num(r.espera)} %`,r.cpu??0),
+    dato('Carga (1 min)',num(r.carga[0],2),`5 min: ${num(r.carga[1],2)}; 15 min: ${num(r.carga[2],2)}`),
+    dato('RAM en uso',num(r.ram)+' MB',`${num(r.ram_disponible)} MB disponibles`,100*r.ram/r.ram_total),
+    datoSwap(r)]
+    for(const d of l?l.discos:[])t.push(dato(d.ruta=='/'?'Tarjeta SD':'Disco multimedia',d.ocupado+' %',
+      d.libre>1000?num(d.libre/1024,2)+' TB libres':num(d.libre,1)+' GB libres',d.ocupado,d.ocupado>=limites.disco?'aviso':''))
+    t.push(dato('Encendida desde hace',duracion(r.encendida),hora(e.t-r.encendida,DHM)))
+    $('datos').replaceChildren(...t)}
+  if(l){
+    $('servicios').replaceChildren(...l.servicios.map(s=>s.activo?fila(s.nombre,'● Activo','ok'):fila(s.nombre,'✕ '+s.estado,'critico')),
+      ...l.fallos.map(f=>fila(f.nombre,f.conocido?'▲ Fallo conocido':'✕ Ha fallado',f.conocido?'aviso':'critico')))
+    $('contenedores').replaceChildren(...(l.contenedores?l.contenedores.map(c=>c.en_marcha?fila(c.nombre,'● En marcha','ok'):fila(c.nombre,c.vigilado?'✕ Parado':'Parado',c.vigilado?'critico':'sec')):[el('li','sec','Docker no responde')]))}
+  $('eventos').replaceChildren(...(e.sucesos.length?e.sucesos.map(({t,nivel:n,texto:x})=>el('li','',el('time','',hora(t,DHM).replace(',','')),el('span',n,(n=='ok'?'● ':n=='critico'?'✕ ':'▲ ')+x))):[el('li','sec','Todavía no hay ninguno')]))
+}
+
+// ---- Gráficas ----
+const G=[{t:'Temperatura',nota:'máximo de cada tramo',u:'°C',d:1,min:40,tope:85,linea:()=>limites.temp,s:[['temp','Temperatura','--s1']]},
+{t:'Procesador',u:'%',d:0,min:0,tope:100,s:[['cpu','CPU','--s1'],['espera','Espera de disco','--s2']]},
+{t:'Memoria en uso',u:'MB',d:0,min:0,tope:1000,s:[['ram','RAM','--s1'],['swap','Swap','--s2']]},
+{t:'Red',u:'MB/s',d:2,min:0,tope:1,s:[['baja','Bajada','--s1'],['sube','Subida','--s2']]}]
+const RANGOS=[['15m','15 minutos'],['1h','1 hora'],['6h','6 horas'],['24h','24 horas'],['7d','7 días']]
+let rango='1h',hist=null,pedido=0
+for(const g of G){
+  g.svg=sv('svg',{tabindex:0,role:'img','aria-label':g.t+'. Usa las flechas para recorrer los valores.'});g.tip=el('div','tip');g.tip.hidden=true
+  const h=el('h2','',g.t)
+  if(g.s.length>1)for(const[,n,c]of g.s){const i=el('i');i.style.background=`var(${c})`;h.append(el('span','ley',i,n))}
+  h.append(el('span','ley',g.u+(g.nota?', '+g.nota:'')))
+  g.caja=el('section','caja graf',h,g.svg,g.tip);$('graficas').append(g.caja)
+  const fuera=()=>{g.sel=null;marcar(g)}
+  g.svg.onpointermove=e=>{if(!hist?.filas.length||!g.x)return;const x=e.clientX-g.svg.getBoundingClientRect().left
+    let m=0;hist.filas.forEach((f,i)=>{if(Math.abs(g.x(f[0])-x)<Math.abs(g.x(hist.filas[m][0])-x))m=i});g.sel=hist.filas[m][0];marcar(g)}
+  g.svg.onpointerleave=fuera;g.svg.onblur=fuera
+  g.svg.onkeydown=e=>{const p={ArrowLeft:-1,ArrowRight:1}[e.key];if(!p||!hist?.filas.length)return;e.preventDefault()
+    const n=hist.filas.length;let i=hist.filas.findIndex(f=>f[0]==g.sel);i=i<0?n-1:Math.max(0,Math.min(n-1,i+p));g.sel=hist.filas[i][0];marcar(g)}
+}
+function marcar(g){
+  g.cruz?.remove();g.cruz=null
+  const f=hist?.filas.find(f=>f[0]==g.sel);g.tip.hidden=!f;if(!f)return
+  const x=g.x(f[0]);g.cruz=sv('g',{},sv('line',{x1:x,x2:x,y1:8,y2:146,stroke:'var(--tinta2)'}))
+  g.tip.replaceChildren(el('div','sec',hora(f[0],rango=='7d'?DHM:hist.tramo<60?{...HM,second:'2-digit'}:HM)))
+  for(const[k,n,c]of g.s){const v=f[hist.columnas.indexOf(k)],i=el('i');i.style.background=`var(${c})`
+    g.tip.append(el('div','',i,el('strong','',num(v,g.d)+' '+g.u),' '+n))
+    if(v!=null)g.cruz.append(sv('circle',{cx:x,cy:g.y(v),r:4,fill:`var(${c})`,stroke:'var(--sup)','stroke-width':2}))}
+  g.svg.append(g.cruz)
+  const px=x+g.svg.offsetLeft;g.tip.style.top=g.svg.offsetTop+4+'px'
+  g.tip.style.left=(px+12+g.tip.offsetWidth>g.caja.clientWidth?px-12-g.tip.offsetWidth:px+12)+'px'
+}
+function dibujar(g){
+  const W=g.svg.clientWidth,x0=38,x1=W-10,y0=146,y1=8;if(W<80)return
+  const col=g.s.map(s=>hist.columnas.indexOf(s[0])),vs=hist.filas.flatMap(f=>col.map(c=>f[c]).filter(v=>v!=null))
+  const alto=Math.max(g.tope,...vs),bajo=Math.min(g.min,...vs)
+  const bruto=(alto-bajo)/4,b=10**Math.floor(Math.log10(bruto)),paso=[1,2,2.5,5,10].find(m=>m*b>=bruto*.999)*b
+  const lo=Math.floor(bajo/paso)*paso,hi=Math.ceil(alto/paso-1e-9)*paso
+  g.x=t=>x0+(Math.max(t,hist.desde)-hist.desde)/(hist.hasta-hist.desde)*(x1-x0);g.y=v=>y0-(v-lo)/(hi-lo)*(y0-y1)
+  const n=[]
+  for(let v=lo;v<=hi+paso/2;v+=paso)n.push(sv('line',{x1:x0,x2:x1,y1:g.y(v),y2:g.y(v),stroke:'var(--linea)'}),
+    sv('text',{x:x0-6,y:g.y(v)+4,'text-anchor':'end'},num(v,paso<1?(paso*10%1?2:1):0)))
+  const k=W<380?2:4
+  for(let i=0;i<=k;i++){const t=hist.desde+(hist.hasta-hist.desde)*i/k
+    n.push(sv('text',{x:g.x(t),y:164,'text-anchor':i==0?'start':i==k?'end':'middle'},hora(t,rango=='7d'?{day:'numeric',month:'short'}:HM)))}
+  if(g.linea){const y=g.y(g.linea());n.push(sv('line',{x1:x0,x2:x1,y1:y,y2:y,stroke:'var(--aviso)','stroke-dasharray':'4 4'}),sv('text',{x:x0+4,y:y-4},`Aviso: ${g.linea().toLocaleString('es-ES')} °C`))}
+  g.s.forEach(([,,c],i)=>{let d='',ant=null
+    // Sin datos durante un rato = hueco, no una línea inventada.
+    for(const f of hist.filas){const v=f[col[i]];if(v==null){ant=null;continue}
+      d+=(ant==null||f[0]-ant>Math.max(hist.tramo*2.5,20)?'M':'L')+g.x(f[0]).toFixed(1)+' '+g.y(v).toFixed(1);ant=f[0]}
+    n.push(sv('path',{d,fill:'none',stroke:`var(${c})`,'stroke-width':2,'stroke-linejoin':'round','stroke-linecap':'round'}))})
+  if(!vs.length)n.push(sv('text',{x:(x0+x1)/2,y:80,'text-anchor':'middle'},'Todavía no hay datos'))
+  g.svg.setAttribute('viewBox',`0 0 ${W} 170`);g.svg.replaceChildren(...n);marcar(g)
+}
+function tabla(){
+  if(!$('historico').open||!hist)return
+  const cab=['Hora','Temp. (°C)','Carga','CPU (%)','Espera (%)','RAM (MB)','Swap (MB)','Bajada (MB/s)','Subida (MB/s)'],dec=[0,1,2,0,0,0,0,2,2]
+  $('tabla').replaceChildren(el('thead','',el('tr','',...cab.map(c=>el('th','',c)))),el('tbody','',...hist.filas.slice().reverse().map(f=>
+    el('tr','',...f.map((v,i)=>el('td','',i?num(v,dec[i]):hora(v,{...DHM,second:'2-digit'})))))))}
+async function pedirHist(){
+  const n=++pedido
+  try{const r=await fetch('/api/historico?rango='+rango);if(!r.ok)throw 0;const h=await r.json();if(n!=pedido)return
+    hist=h;$('graficas').className='rejilla dos';G.forEach(dibujar);tabla()}catch{}}
+for(const[k,n]of RANGOS){const b=el('button','',n);b.type='button';b.setAttribute('aria-pressed',k==rango)
+  b.onclick=()=>{rango=k;for(const o of $('rangos').children)o.setAttribute('aria-pressed',o==b);$('graficas').className='rejilla dos viejo';pedirHist()};$('rangos').append(b)}
+$('historico').ontoggle=tabla
+addEventListener('resize',()=>{if(hist)G.forEach(dibujar)})
+let ultHist=0
+async function ciclo(){
+  const fallo=x=>{$('resumen').className='critico';$('resumen').textContent='✕ '+x;$('vivo').className='viejo'}
+  let r;try{r=await fetch('/api/estado')}catch{fallo('piMonitor no está en marcha en este PC')}
+  if(r)try{if(!r.ok)throw Error('respuesta '+r.status);pintar(await r.json())
+    if(!hist||Date.now()-ultHist>=Math.min(60,hist.tramo)*1000-500){ultHist=Date.now();await pedirHist()}
+  }catch(e){console.error(e);fallo('piMonitor responde, pero el panel no puede mostrar los datos. Reinicia piMonitor y recarga la página')}
+  setTimeout(ciclo,5000)}
+ciclo()
+</script></body></html>
