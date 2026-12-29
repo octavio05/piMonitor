@@ -363,7 +363,10 @@ class PruebasVueltaAtras(BaseDespliegue):
         (self.estado / "consultas").unlink(missing_ok=True)
         p = subprocess.Popen(self.orden_activar(version), env={**self.entorno, "PIMONITOR_ESPERA": "60"},
                              cwd=self.casa, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                             stderr=subprocess.STDOUT, text=True)
+                             stderr=subprocess.STDOUT, text=True,
+                             # Jenkins usa nohup, y sh no puede capturar una señal que hereda ignorada.
+                             # En la Pi lo lanza ssh, que no la ignora.
+                             preexec_fn=lambda: signal.signal(signal.SIGHUP, signal.SIG_DFL))
         self.addCleanup(p.stdout.close)
         self.addCleanup(p.wait)
         self.addCleanup(p.kill)
