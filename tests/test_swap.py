@@ -14,7 +14,7 @@ from pimonitor.aplicacion.consultas import ConsultarEstado, ConsultarHistorico
 from pimonitor.aplicacion.vigilar import Situacion, VigilarPi
 from pimonitor.dominio.puertos import PiInaccesible
 from pimonitor.dominio.vigilancia import Vigilancia
-from pimonitor.infraestructura.raspberry_ssh import GUION, RaspberryPorSSH, interpretar_lectura
+from pimonitor.infraestructura.raspberry import GUION, RaspberryPorSSH, interpretar_lectura
 from pimonitor.infraestructura.sqlite import BaseSQLite, MedicionesSQLite, SucesosSQLite
 from pimonitor.interfaz.web import crear_servidor
 

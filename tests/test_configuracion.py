@@ -37,14 +37,37 @@ class PruebasConfiguracion(unittest.TestCase):
         with self.assertRaisesRegex(ConfiguracionInvalida, "configuracion.ejemplo.toml"):
             cargar(Path("/no/existe.toml"))
 
+    def test_sin_destino_ssh_no_hay_destino(self):
+        """Sin destino, piMonitor vigila el propio equipo (modo Nativo)."""
+        linea = 'destino_ssh = "yo@pi"'
+        casos = {
+            "sin [conexion]": VALIDA.replace("[conexion]\n" + linea, ""),
+            "[conexion] vacía": VALIDA.replace(linea, ""),
+            "vacío": VALIDA.replace("yo@pi", ""),
+            "espacios": VALIDA.replace("yo@pi", "   "),
+            "tabulador y salto": VALIDA.replace("yo@pi", r"\t\n"),
+        }
+        for nombre, texto in casos.items():
+            with self.subTest(nombre):
+                c = self.cargar(texto)
+                self.assertIsNone(c.destino_ssh)
+                self.assertEqual(c.politica, self.cargar(VALIDA).politica)
+
     def test_rechaza_datos_no_validos(self):
         casos = {
             "TOML roto": ("[conexion", "No puedo leer"),
             "sin sección": ("[conexion]\ndestino_ssh='a'", "vigilancia"),
             "falta una clave": (VALIDA.replace('servicios = ["docker"]', ""), "servicios"),
             "errata": (VALIDA + "contenedore = []", "contenedore"),
-            "destino vacío": (VALIDA.replace("yo@pi", ""), "destino_ssh"),
             "destino como opción de ssh": (VALIDA.replace("yo@pi", "-oProxyCommand=x"), "destino_ssh"),
+            "destino que es solo un guion": (VALIDA.replace("yo@pi", "-"), "destino_ssh"),
+            "destino numérico": (VALIDA.replace('"yo@pi"', "5"), "destino_ssh"),
+            "destino falso": (VALIDA.replace('"yo@pi"', "false"), "destino_ssh"),
+            "destino en una lista": (VALIDA.replace('"yo@pi"', "[]"), "destino_ssh"),
+            "errata en [conexion]": (VALIDA.replace("destino_ssh", "destino_shh"), "destino_shh"),
+            "clave de más en [conexion]": (VALIDA.replace("[vigilancia]", "puerto = 22\n[vigilancia]"), "puerto"),
+            "conexion no es una sección": ("conexion = 'yo@pi'\n" + VALIDA[VALIDA.index("[vigilancia]"):],
+                                           "conexion"),
             "texto en vez de lista": (VALIDA.replace('["docker"]', '"docker"'), "servicios"),
             "lista con números": (VALIDA.replace('["bot"]', "[1]"), "contenedores"),
             "sin discos": (VALIDA.replace('["/", "/datos"]', "[]"), "discos"),

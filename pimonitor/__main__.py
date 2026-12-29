@@ -7,7 +7,7 @@ from .aplicacion.consultas import ConsultarEstado, ConsultarHistorico
 from .aplicacion.vigilar import VigilarPi
 from .dominio.vigilancia import Vigilancia
 from .infraestructura.escritorio import NotificadorEscritorio
-from .infraestructura.raspberry_ssh import RaspberryPorSSH
+from .infraestructura.raspberry import RaspberryNativa, RaspberryPorSSH, es_raspberry_pi
 from .infraestructura.sqlite import BaseSQLite, MedicionesSQLite, SucesosSQLite
 from .interfaz.web import crear_servidor
 
@@ -18,10 +18,20 @@ def main():
     except c.ConfiguracionInvalida as e:
         raise SystemExit(str(e))
     politica = conf.politica
+    if conf.destino_ssh:
+        modo, cada_escritura = "SSH", 0
+        pi = RaspberryPorSSH(conf.destino_ssh, politica.discos, politica.servicios)
+    elif es_raspberry_pi():
+        modo, cada_escritura = "Nativo", c.CADA_ESCRITURA_NATIVO
+        pi = RaspberryNativa(politica.discos, politica.servicios)
+    else:
+        raise SystemExit("Sin «destino_ssh», piMonitor lee los datos de este equipo, pero no es una Raspberry Pi.\n"
+                         f"Para vigilarla por SSH, indica en la sección [conexion] de {c.ARCHIVO}:\n"
+                         'destino_ssh = "usuario@192.168.1.10"')
     base = BaseSQLite(c.BASE_DATOS)
-    mediciones, sucesos = MedicionesSQLite(base), SucesosSQLite(base)
+    mediciones, sucesos = MedicionesSQLite(base, cada_escritura), SucesosSQLite(base)
     vigilar = VigilarPi(
-        RaspberryPorSSH(conf.destino_ssh, politica.discos, politica.servicios),
+        pi,
         Vigilancia(politica, mediciones.ultimo_arranque()),
         mediciones, sucesos, NotificadorEscritorio(),
         c.CADA, c.CADA_INVENTARIO, c.DIAS_HISTORICO)
@@ -40,13 +50,19 @@ def main():
 
     hilo = threading.Thread(target=recoger, daemon=True)
     hilo.start()
-    print(f"piMonitor en http://127.0.0.1:{c.PUERTO}  (Ctrl+C para cerrar)", flush=True)
     try:
+        print(f"piMonitor en http://127.0.0.1:{c.PUERTO}  (modo {modo}; Ctrl+C para cerrar)", flush=True)
         servidor.serve_forever()
     except KeyboardInterrupt:
         pass
-    vigilar.detener()
-    hilo.join(5)
+    finally:
+        vigilar.detener()
+        try:
+            hilo.join(5)
+        finally:  # aunque se pulse Ctrl+C otra vez
+            pi.cerrar()  # si el hilo sigue esperando a la Pi, lo libera
+            hilo.join(2)
+            mediciones.volcar()
 
 
 main()

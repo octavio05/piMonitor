@@ -1,20 +1,27 @@
-"""Adaptador del puerto RaspberryPi: una única conexión SSH permanente.
+"""Adaptadores del puerto RaspberryPi: un único `sh` permanente en la Pi, por SSH o local.
 
-En la Pi solo queda un `sh` esperando órdenes, que termina solo cuando se
-cierra la conexión. No se instala ni se modifica nada.
+El `sh` espera órdenes y termina solo cuando se cierra su entrada. No se
+instala ni se modifica nada.
 """
 import json
 import os
 import select
 import shlex
+import signal
 import subprocess
+import threading
 import time
+from pathlib import Path
 
 from ..dominio.inventario import Contenedor, Disco, Inventario, Servicio
 from ..dominio.medicion import Lectura
 from ..dominio.puertos import PiInaccesible
 
+MODELO = Path("/proc/device-tree/model")
+
 # F: lectura rápida (/proc, /sys y vcgencmd). L: lectura lenta.
+# Con --foreground, `timeout` no crea otro grupo de procesos y `_matar` también lo alcanza.
+# L tarda como mucho 16 s más 3 por servicio; `inventariar` espera 30.
 GUION = r"""
 while read -r orden; do
   case $orden in
@@ -31,12 +38,12 @@ while read -r orden; do
     z=/sys/block/zram0
     [ -r $z/mm_stat ] && read -r v <$z/mm_stat && echo "zram_ram $v"
     [ -r $z/bd_stat ] && read -r v <$z/bd_stat && echo "zram_sd $v"
-    echo "energia $(timeout 3 vcgencmd get_throttled)"
+    echo "energia $(timeout --foreground 3 vcgencmd get_throttled)"
     ;;
   L)
-    timeout 5 df -kP @DISCOS@ | while read -r l; do echo "df $l"; done
-    for s in @SERVICIOS@; do echo "servicio $s $(systemctl is-active $s)"; done
-    systemctl --failed --no-legend --plain | while read -r u _; do echo "fallo $u"; done
+    timeout --foreground 5 df -kP @DISCOS@ | while read -r l; do echo "df $l"; done
+    for s in @SERVICIOS@; do echo "servicio $s $(timeout --foreground 3 systemctl is-active $s)"; done
+    timeout --foreground 3 systemctl --failed --no-legend --plain | while read -r u _; do echo "fallo $u"; done
     echo "docker $(curl -s --max-time 8 --unix-socket /var/run/docker.sock 'http://localhost/containers/json?all=1')"
     ;;
   esac
@@ -95,12 +102,25 @@ def interpretar_inventario(lineas: list[str]) -> Inventario:
     return Inventario(tuple(discos), tuple(servicios), tuple(fallos), contenedores)
 
 
-class RaspberryPorSSH:
-    def __init__(self, destino: str, discos: tuple[str, ...], servicios: tuple[str, ...]):
-        guion = (GUION.replace("@DISCOS@", shlex.join(discos)).replace("@SERVICIOS@", shlex.join(servicios)))
-        self._orden = ["ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
-                       "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3",
-                       destino, "exec sh -c " + shlex.quote(guion)]
+def es_raspberry_pi(modelo: Path = MODELO) -> bool:
+    """Dice si este equipo es una Raspberry Pi."""
+    try:
+        return modelo.read_bytes().startswith(b"Raspberry Pi")
+    except OSError:
+        return False
+
+
+def _preparar_guion(discos: tuple[str, ...], servicios: tuple[str, ...]) -> str:
+    return GUION.replace("@DISCOS@", shlex.join(discos)).replace("@SERVICIOS@", shlex.join(servicios))
+
+
+class _RaspberryPorGuion:
+    """Conversa con el guion; cada modo solo aporta la orden que lo lanza."""
+
+    def __init__(self, orden: list[str]):
+        self._orden = orden
+        self._cerrojo = threading.Lock()  # protege el proceso: `cerrar` se llama desde otro hilo
+        self._cerrado = False
         self._proceso = None
         self._resto = b""
 
@@ -111,16 +131,35 @@ class RaspberryPorSSH:
         return self._pedir("L", 30, interpretar_inventario)
 
     def desconectar(self) -> None:
-        p, self._proceso, self._resto = self._proceso, None, b""
-        if p is None:
-            return
-        p.kill()
-        p.wait()
+        with self._cerrojo:
+            p, self._proceso, self._resto = self._proceso, None, b""
+            if p is None:
+                return
+            self._matar(p)
+            p.wait()
         for f in (p.stdin, p.stdout, p.stderr):
             try:
                 f.close()
             except OSError:
                 pass
+
+    def cerrar(self) -> None:
+        """Cierre definitivo desde otro hilo: corta la petición en curso y no admite más.
+
+        No cierra las tuberías, que puede estar leyendo el hilo que vigila: este
+        recibe PiInaccesible y es quien llama a `desconectar`.
+        """
+        with self._cerrojo:
+            self._cerrado = True
+            if self._proceso is not None:
+                self._matar(self._proceso)
+
+    @staticmethod
+    def _matar(p: subprocess.Popen) -> None:
+        try:
+            os.killpg(p.pid, signal.SIGKILL)  # también lo que el guion esté ejecutando
+        except ProcessLookupError:
+            pass
 
     def _pedir(self, orden, espera, interpretar):
         try:
@@ -131,11 +170,14 @@ class RaspberryPorSSH:
             raise PiInaccesible("respuesta incompleta") from e
 
     def _intercambiar(self, orden: str, espera: float) -> list[str]:
-        if self._proceso is None:
-            # Sesión propia: así Ctrl+C no corta SSH antes de tiempo.
-            self._proceso = subprocess.Popen(self._orden, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                             stderr=subprocess.PIPE, start_new_session=True)
-        p = self._proceso
+        with self._cerrojo:
+            if self._cerrado:
+                raise ConnectionError("piMonitor se está cerrando")
+            if self._proceso is None:
+                # Sesión propia: así Ctrl+C no corta el proceso antes de tiempo.
+                self._proceso = subprocess.Popen(self._orden, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                                 stderr=subprocess.PIPE, start_new_session=True)
+            p = self._proceso
         p.stdin.write(orden.encode() + b"\n")
         p.stdin.flush()
         limite = time.monotonic() + espera
@@ -150,3 +192,17 @@ class RaspberryPorSSH:
             self._resto += trozo
         texto, _, self._resto = (b"\n" + self._resto).partition(b"\nFIN\n")
         return texto.decode(errors="replace").strip().splitlines()
+
+
+class RaspberryPorSSH(_RaspberryPorGuion):
+    def __init__(self, destino: str, discos: tuple[str, ...], servicios: tuple[str, ...]):
+        super().__init__(["ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
+                          "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3",
+                          destino, "exec sh -c " + shlex.quote(_preparar_guion(discos, servicios))])
+
+
+class RaspberryNativa(_RaspberryPorGuion):
+    """Lee los datos del propio equipo, sin SSH."""
+
+    def __init__(self, discos: tuple[str, ...], servicios: tuple[str, ...]):
+        super().__init__(["sh", "-c", _preparar_guion(discos, servicios)])

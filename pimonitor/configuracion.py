@@ -11,6 +11,7 @@ PUERTO = 8765
 CADA = 5                # segundos: temperatura, CPU, memoria y red
 CADA_INVENTARIO = 30    # segundos: discos, servicios y contenedores
 DIAS_HISTORICO = 30
+CADA_ESCRITURA_NATIVO = 60  # segundos: agrupa el histórico para no desgastar la tarjeta SD
 BASE_DATOS = RAIZ / "datos" / "historico.db"
 
 LISTAS = ("discos", "servicios", "contenedores", "fallos_conocidos")
@@ -22,7 +23,7 @@ class ConfiguracionInvalida(Exception):
 
 @dataclass(frozen=True)
 class Configuracion:
-    destino_ssh: str
+    destino_ssh: str | None  # None: piMonitor se ejecuta en la propia Pi
     politica: Politica
 
 
@@ -37,33 +38,35 @@ def cargar(ruta: Path = ARCHIVO) -> Configuracion:
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
         raise ConfiguracionInvalida(f"No puedo leer {ruta}: {e}") from None
 
-    _comprobar_claves(datos, ("conexion", "vigilancia"), "el archivo")
-    conexion, vigilancia = datos["conexion"], datos["vigilancia"]
-    _comprobar_claves(conexion, ("destino_ssh",), "[conexion]")
+    _comprobar_claves(datos, ("vigilancia",), "el archivo", opcionales=("conexion",))
+    conexion, vigilancia = datos.get("conexion", {}), datos["vigilancia"]
+    _comprobar_claves(conexion, (), "[conexion]", opcionales=("destino_ssh",))
     _comprobar_claves(vigilancia, LISTAS, "[vigilancia]")
 
-    destino = conexion["destino_ssh"]
+    destino = conexion.get("destino_ssh", "")
     # Con un guion inicial, ssh lo tomaría por una opción.
-    if not isinstance(destino, str) or not destino.strip() or destino.startswith("-"):
-        raise ConfiguracionInvalida('«destino_ssh» debe ser un texto como "usuario@192.168.1.10".')
+    if not isinstance(destino, str) or destino.startswith("-"):
+        raise ConfiguracionInvalida('«destino_ssh» debe ser un texto como "usuario@192.168.1.10", '
+                                    "o quedar vacío si piMonitor se ejecuta en la propia Pi.")
     for clave in LISTAS:
         valor = vigilancia[clave]
         if not isinstance(valor, list) or not all(isinstance(x, str) and x for x in valor):
             raise ConfiguracionInvalida(f"«{clave}» debe ser una lista de textos entre comillas.")
     if not vigilancia["discos"]:
         raise ConfiguracionInvalida('«discos» necesita al menos uno, por ejemplo "/".')
-    return Configuracion(destino, Politica(
+    return Configuracion(destino if destino.strip() else None, Politica(
         discos=tuple(vigilancia["discos"]),
         servicios=tuple(vigilancia["servicios"]),
         contenedores=tuple(vigilancia["contenedores"]),
         fallos_conocidos=frozenset(vigilancia["fallos_conocidos"])))
 
 
-def _comprobar_claves(tabla, esperadas: tuple[str, ...], donde: str) -> None:
+def _comprobar_claves(tabla, esperadas: tuple[str, ...], donde: str,
+                      opcionales: tuple[str, ...] = ()) -> None:
     if not isinstance(tabla, dict):
         raise ConfiguracionInvalida(f"{donde} debe ser una sección.")
     if faltan := [c for c in esperadas if c not in tabla]:
         raise ConfiguracionInvalida(f"Falta en {donde}: {', '.join(faltan)}.")
     # Así una errata no pasa inadvertida.
-    if sobran := [c for c in tabla if c not in esperadas]:
+    if sobran := [c for c in tabla if c not in esperadas + opcionales]:
         raise ConfiguracionInvalida(f"No reconozco en {donde}: {', '.join(sobran)}.")

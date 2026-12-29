@@ -13,7 +13,7 @@ from pimonitor.dominio.energia import EstadoEnergia
 from pimonitor.dominio.politica import Nivel, Politica
 from pimonitor.dominio.puertos import PiInaccesible
 from pimonitor.dominio.vigilancia import Vigilancia
-from pimonitor.infraestructura.raspberry_ssh import interpretar_lectura
+from pimonitor.infraestructura.raspberry import interpretar_lectura
 from pimonitor.infraestructura.sqlite import BaseSQLite, MedicionesSQLite, SucesosSQLite
 from pimonitor.interfaz.web import PANEL, crear_servidor
 

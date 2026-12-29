@@ -1,4 +1,4 @@
-"""Servidor web, accesible solo desde este PC."""
+"""Servidor web, accesible solo desde el equipo donde se ejecuta."""
 import json
 from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer

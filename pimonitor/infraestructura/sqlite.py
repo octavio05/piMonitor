@@ -1,6 +1,8 @@
 """Adaptadores de persistencia. Cada operación abre su conexión, así que
 pueden usarse desde el hilo que vigila y desde los del servidor web."""
 import sqlite3
+import threading
+import time
 from contextlib import closing
 from pathlib import Path
 
@@ -29,27 +31,50 @@ class BaseSQLite:
 
 
 class MedicionesSQLite:
-    """Repositorio de mediciones y lector del histórico."""
+    """Repositorio de mediciones y lector del histórico.
 
-    def __init__(self, base: BaseSQLite):
-        self._base = base
+    Agrupa las escrituras cada `cada_escritura` segundos (0 = inmediatas) para
+    no desgastar una tarjeta SD. Quien lo crea debe llamar a `volcar` al cerrar.
+    """
+
+    def __init__(self, base: BaseSQLite, cada_escritura: float = 0):
+        self._base, self._cada_escritura = base, cada_escritura
+        self._cerrojo = threading.Lock()  # protege lo pendiente
+        self._pendientes = []
+        self._ultimo_volcado = time.monotonic()
 
     def guardar(self, m: Medicion) -> None:
         fila = (int(m.momento), m.lectura.encendida, m.lectura.temperatura, m.lectura.carga[0],
                 m.cpu, m.espera, m.ram_en_uso, m.swap_en_uso, m.bajada, m.subida)
-        with closing(self._base.abrir()) as b, b:
-            b.execute(f"INSERT OR REPLACE INTO muestras VALUES ({','.join('?' * len(fila))})", fila)
+        with self._cerrojo:
+            self._pendientes.append(fila)
+            toca = time.monotonic() - self._ultimo_volcado >= self._cada_escritura
+        if toca:
+            self.volcar()
+
+    def volcar(self) -> None:
+        """Escribe lo pendiente. Si falla, lo conserva para el siguiente intento."""
+        with self._cerrojo:
+            if self._pendientes:
+                huecos = ",".join("?" * len(self._pendientes[0]))
+                with closing(self._base.abrir()) as b, b:
+                    b.executemany(f"INSERT OR REPLACE INTO muestras VALUES ({huecos})", self._pendientes)
+                self._pendientes.clear()
+            self._ultimo_volcado = time.monotonic()
 
     def ultimo_arranque(self) -> float | None:
+        self.volcar()
         with closing(self._base.abrir()) as b:
             fila = b.execute("SELECT t - uptime FROM muestras ORDER BY t DESC LIMIT 1").fetchone()
         return fila[0] if fila else None
 
     def borrar_anteriores(self, momento: float) -> None:
+        self.volcar()
         with closing(self._base.abrir()) as b, b:
             b.execute("DELETE FROM muestras WHERE t < ?", (momento,))
 
     def resumir(self, desde: int, hasta: int, tramo: int) -> Historico:
+        self.volcar()
         # En temperatura y carga interesan los picos; en el resto, la media.
         campos = ", ".join(f"round({'max' if c in ('temp', 'carga') else 'avg'}({c}), 2)" for c in COLUMNAS)
         with closing(self._base.abrir()) as b:

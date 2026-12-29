@@ -193,7 +193,7 @@ addEventListener('resize',()=>{if(hist)G.forEach(dibujar)})
 let ultHist=0
 async function ciclo(){
   const fallo=x=>{$('resumen').className='critico';$('resumen').textContent='✕ '+x;$('vivo').className='viejo'}
-  let r;try{r=await fetch('/api/estado')}catch{fallo('piMonitor no está en marcha en este PC')}
+  let r;try{r=await fetch('/api/estado')}catch{fallo('No puedo conectar con piMonitor: comprueba que está en marcha')}
   if(r)try{if(!r.ok)throw Error('respuesta '+r.status);pintar(await r.json())
     if(!hist||Date.now()-ultHist>=Math.min(60,hist.tramo)*1000-500){ultHist=Date.now();await pedirHist()}
   }catch(e){console.error(e);fallo('piMonitor responde, pero el panel no puede mostrar los datos. Reinicia piMonitor y recarga la página')}
