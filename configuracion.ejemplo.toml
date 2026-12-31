@@ -5,6 +5,11 @@
 # Déjalo vacío o bórralo si piMonitor se ejecuta en la propia Raspberry Pi.
 destino_ssh = "usuario@192.168.1.10"
 
+# Opcional: para abrir el panel desde otros equipos de la red local, sin contraseña, quita la
+# almohadilla de las dos líneas siguientes.
+# [red]
+# abierta = true
+
 [vigilancia]
 discos = ["/"]
 servicios = ["docker"]

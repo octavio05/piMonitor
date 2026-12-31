@@ -26,7 +26,7 @@ python3 -m unittest tests.test_dominio.PruebasVigilancia.test_detecta_reinicio  
 
 ## Arquitectura (DDD)
 
-Las dependencias apuntan hacia `dominio/`, que no debe importar SSH, SQLite, HTTP ni otras capas. `__main__.py` es la raíz de composición y elige el modo; `configuracion.py` contiene los intervalos y `cargar()`, que lee `configuracion.toml` (destino SSH, opcional, y elementos vigilados) y crea la `Politica`. Los umbrales son los valores por defecto de `Politica`.
+Las dependencias apuntan hacia `dominio/`, que no debe importar SSH, SQLite, HTTP ni otras capas. `__main__.py` es la raíz de composición y elige el modo; `configuracion.py` contiene los intervalos y `cargar()`, que lee `configuracion.toml` (destino SSH y acceso desde la red, opcionales, y elementos vigilados) y crea la `Politica`. Los umbrales son los valores por defecto de `Politica`.
 
 Recorrido de una ronda, coordinado por `aplicacion/vigilar.py`:
 
@@ -51,7 +51,7 @@ El `Jenkinsfile` pasa las pruebas y envía la versión a `~/piMonitor/versiones/
 - **Consultas ligeras.** Se mantiene un único `sh` permanente, a través de una sola conexión SSH o en la propia Pi (`GUION` en `raspberry.py`), que recibe órdenes `F` (rápida) y `L` (lenta) y responde hasta la línea `FIN`. La rápida se limita a `/proc`, `/sys` y `vcgencmd`; lo más costoso va en la lenta. Docker se consulta por su socket porque `docker ps` tardó 1,9 s.
 - **Límites de tiempo.** El adaptador espera 20 s la rápida y 30 s la lenta. En `GUION`, cada programa tiene su límite (3 s `vcgencmd` y cada `systemctl`, 5 s `df`, 8 s `curl`): la suma de la lenta, 16 s más 3 por servicio, debe caber en los 30 s. Usa `timeout --foreground`: así `cerrar()` alcanza al matar el grupo de procesos todo lo que esté en marcha.
 - **Errores de conexión.** El adaptador de la Pi los convierte en `PiInaccesible`, que provoca desconexión y reintento. Cualquier otra excepción cierra el programa a propósito, para no mostrar datos viejos como actuales.
-- **Web solo local.** Escucha en `127.0.0.1`, comprueba la cabecera `Host` y no tiene autenticación. No la abras a la red sin añadirla. En modo nativo se ve desde otro equipo con un túnel SSH que use el 8765 también como puerto local.
+- **Web local, con red optativa.** Por defecto escucha en `127.0.0.1`; en modo nativo se ve desde otro equipo con un túnel SSH que use el 8765 también como puerto local. Con `abierta = true` en `[red]` escucha en `0.0.0.0`, para que sigan valiendo el túnel y la comprobación de `activar.sh`. No tiene autenticación por decisión del usuario: por eso el panel debe seguir siendo de solo lectura. No quites el rechazo de clientes con IP pública ni la comprobación de la cabecera `Host`, que evita que una web ajena lea el panel (DNS rebinding): con la red abierta solo admite, con el puerto exacto, IPv4 literales, `localhost` y el nombre del equipo, solo o con `.local`.
 - **Datos personales fuera de git.** `configuracion.toml` está en `.gitignore`; no copies sus valores al código, las pruebas ni la documentación. Si añades una clave, actualiza también `configuracion.ejemplo.toml`.
 - `datos/` contiene el histórico real del usuario. Para probar, usa una base temporal.
 

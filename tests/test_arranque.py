@@ -158,6 +158,42 @@ class PruebasArranque(unittest.TestCase):
         p.send_signal(signal.SIGTERM)
         self.comprobar_cierre(p)
 
+    def codigo_desde_la_red(self, host):
+        # 127.0.0.2 solo contesta si escucha en todas las direcciones, no solo en 127.0.0.1.
+        with closing(http.client.HTTPConnection("127.0.0.2", self.puerto, timeout=20)) as c:
+            c.request("GET", "/api/estado", headers={"Host": f"{host}:{self.puerto}"})
+            return c.getresponse().status
+
+    def test_con_la_red_abierta_lo_indica(self):
+        p, _ = self.arrancar(VIGILANCIA + "[red]\nabierta = true\n")
+        self.muestra_posterior()  # sigue contestando en 127.0.0.1
+        for host, codigo in [("192.168.1.10", 200), ("web-mala.com", 403)]:
+            with self.subTest(host):
+                self.assertEqual(self.codigo_desde_la_red(host), codigo)
+        p.send_signal(signal.SIGTERM)
+        self.comprobar_cierre(p)
+        lineas = p.stdout.read().splitlines()
+        self.assertEqual(len(lineas), 1, lineas)
+        self.assertRegex(lineas[0], f"^Desde la red local: http://.+:{self.puerto}$")
+
+    def test_con_la_red_cerrada_no_la_menciona(self):
+        for nombre, red in [("sin [red]", ""), ("abierta = false", "[red]\nabierta = false\n")]:
+            with self.subTest(nombre):
+                p, _ = self.arrancar(VIGILANCIA + red)
+                self.muestra_posterior()
+                with self.assertRaises(ConnectionRefusedError):
+                    self.codigo_desde_la_red("127.0.0.1")
+                p.send_signal(signal.SIGTERM)
+                self.comprobar_cierre(p)
+                self.assertEqual(p.stdout.read(), "")
+
+    def test_no_arranca_con_una_red_no_valida(self):
+        p = self.lanzar(VIGILANCIA + '[red]\nabierta = "true"\n')
+        self.assertNotEqual(p.wait(30), 0)
+        self.assertIn("«abierta»", self.errores())
+        self.assertNotIn("Traceback", self.errores())
+        self.assertFalse(self.base.parent.exists())
+
     def cerrar_con_un_programa_atascado(self, configuracion):
         self.cambiar("configuracion.py", "CADA_INVENTARIO = 30 ", "CADA_INVENTARIO = 1 ")  # en cada ronda
         self.cambiar("__main__.py", "hilo.join(5)", "hilo.join(0.5)")  # no hace falta esperar tanto

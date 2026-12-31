@@ -37,7 +37,7 @@ def main():
         c.CADA, c.CADA_INVENTARIO, c.DIAS_HISTORICO)
     try:
         servidor = crear_servidor(c.PUERTO, ConsultarEstado(vigilar, sucesos, politica, c.CADA),
-                                  ConsultarHistorico(mediciones))
+                                  ConsultarHistorico(mediciones), conf.red_abierta)
     except OSError as e:
         raise SystemExit(f"No puedo usar el puerto {c.PUERTO} ({e.strerror}). ¿Ya está abierto piMonitor?")
     signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=servidor.shutdown).start())
@@ -52,6 +52,8 @@ def main():
     hilo.start()
     try:
         print(f"piMonitor en http://127.0.0.1:{c.PUERTO}  (modo {modo}; Ctrl+C para cerrar)", flush=True)
+        if conf.red_abierta:
+            print(f"Desde la red local: http://<IP de este equipo>:{c.PUERTO}", flush=True)
         servidor.serve_forever()
     except KeyboardInterrupt:
         pass

@@ -44,7 +44,8 @@ El modo se elige solo, según `destino_ssh`, y se indica en la terminal al arran
        rsync -a --exclude .git --exclude datos --exclude configuracion.toml --exclude __pycache__ ./ usuario@192.168.1.10:piMonitor/
 
 2. Si tienes piMonitor en marcha en el PC, ciérralo: usa el mismo puerto. Después entra
-   en la Pi con un túnel, porque el panel solo admite conexiones del equipo donde se ejecuta:
+   en la Pi con un túnel, porque, si no lo [abres a la red local](#acceso-desde-la-red-local),
+   el panel solo admite conexiones del equipo donde se ejecuta:
 
        ssh -L 8765:127.0.0.1:8765 usuario@192.168.1.10
 
@@ -123,8 +124,9 @@ Preparación, solo la primera vez:
 4. Borra del PC la clave privada, que ya está en Jenkins: `rm ~/.ssh/pimonitor_jenkins`.
 
 Para desplegar, pulsa «Construir ahora» en el trabajo de Jenkins. Si has arrancado piMonitor
-a mano en la Pi, ciérralo antes: usa el mismo puerto. Para ver el panel, cierra también el del
-PC, abre el túnel y entra en <http://127.0.0.1:8765>:
+a mano en la Pi, ciérralo antes: usa el mismo puerto. Para ver el panel sin
+[abrirlo a la red local](#acceso-desde-la-red-local), cierra también el del PC, abre el túnel y
+entra en <http://127.0.0.1:8765>:
 
     ssh -L 8765:127.0.0.1:8765 usuario@192.168.1.10
 
@@ -141,13 +143,50 @@ Ten en cuenta:
 - Quien controle Jenkins puede entrar en la Pi. Por eso el `docker-compose.yml` de arriba
   publica sus puertos solo en tu PC.
 
+## Acceso desde la red local
+
+Es opcional y sirve en los dos modos. Sin ello, el panel solo se abre desde el equipo donde se
+ejecuta o con un túnel SSH, que sigue funcionando en cualquier caso.
+
+1. Añade esta sección a la configuración:
+
+   ```toml
+   [red]
+   abierta = true
+   ```
+
+   Dónde añadirla:
+
+   - Si lo arrancas a mano, en el `configuracion.toml` de ese equipo.
+   - Con Jenkins, en el archivo de la credencial `pimonitor-configuracion`: súbelo de nuevo con
+     la sección añadida.
+
+2. Reinicia piMonitor o, con Jenkins, vuelve a desplegar.
+
+3. Entra desde cualquier equipo de la red en `http://192.168.1.10:8765`, con la IP del equipo
+   donde corre piMonitor: la Pi en modo nativo, tu PC en modo SSH.
+
+También puedes probar con el nombre de ese equipo, solo o acabado en `.local` (por ejemplo,
+`http://raspberrypi.local:8765`), si tu red lo reconoce. Con cualquier otro nombre, el panel
+responde «Prohibido».
+
+Ten en cuenta:
+
+- **No hay contraseña.** Cualquiera que esté en tu red, invitados incluidos, verá el panel.
+  Es de solo lectura: no permite cambiar nada.
+- No abras el puerto 8765 en el router. Por si acaso, piMonitor rechaza las conexiones que
+  llegan desde direcciones IP públicas.
+- Si cambia la IP de ese equipo, no hay que tocar la configuración: basta entrar con la nueva.
+  Reservarle una fija en el router solo es más cómodo, por ejemplo para guardarla en favoritos.
+- Si no carga, puede que debas permitir el puerto 8765 (TCP) en el cortafuegos de ese equipo.
+
 ## En los dos modos
 
 - Solo vigila y avisa mientras está en marcha. Ciérralo con Ctrl+C. En modo nativo, si lo
   cortas de otra forma (por ejemplo, cerrando la terminal), puedes perder el último minuto
   del histórico.
-- La conexión y lo que se vigila están en `configuracion.toml`, que no se sube a git; los
-  intervalos, en `pimonitor/configuracion.py`; los límites, en
+- La conexión, el acceso desde la red y lo que se vigila están en `configuracion.toml`, que
+  no se sube a git; los intervalos, en `pimonitor/configuracion.py`; los límites, en
   `pimonitor/dominio/politica.py`; el histórico (30 días), en `datos/`.
 - Las pruebas no necesitan la Pi: `python3 -m unittest`.
 

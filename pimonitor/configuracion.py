@@ -25,6 +25,7 @@ class ConfiguracionInvalida(Exception):
 class Configuracion:
     destino_ssh: str | None  # None: piMonitor se ejecuta en la propia Pi
     politica: Politica
+    red_abierta: bool = False  # False: el panel solo se abre desde este equipo
 
 
 def cargar(ruta: Path = ARCHIVO) -> Configuracion:
@@ -38,7 +39,7 @@ def cargar(ruta: Path = ARCHIVO) -> Configuracion:
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
         raise ConfiguracionInvalida(f"No puedo leer {ruta}: {e}") from None
 
-    _comprobar_claves(datos, ("vigilancia",), "el archivo", opcionales=("conexion",))
+    _comprobar_claves(datos, ("vigilancia",), "el archivo", opcionales=("conexion", "red"))
     conexion, vigilancia = datos.get("conexion", {}), datos["vigilancia"]
     _comprobar_claves(conexion, (), "[conexion]", opcionales=("destino_ssh",))
     _comprobar_claves(vigilancia, LISTAS, "[vigilancia]")
@@ -54,11 +55,15 @@ def cargar(ruta: Path = ARCHIVO) -> Configuracion:
             raise ConfiguracionInvalida(f"«{clave}» debe ser una lista de textos entre comillas.")
     if not vigilancia["discos"]:
         raise ConfiguracionInvalida('«discos» necesita al menos uno, por ejemplo "/".')
+    red = datos.get("red", {"abierta": False})
+    _comprobar_claves(red, ("abierta",), "[red]")
+    if not isinstance(red["abierta"], bool):
+        raise ConfiguracionInvalida("«abierta» debe ser true o false, sin comillas.")
     return Configuracion(destino if destino.strip() else None, Politica(
         discos=tuple(vigilancia["discos"]),
         servicios=tuple(vigilancia["servicios"]),
         contenedores=tuple(vigilancia["contenedores"]),
-        fallos_conocidos=frozenset(vigilancia["fallos_conocidos"])))
+        fallos_conocidos=frozenset(vigilancia["fallos_conocidos"])), red["abierta"])
 
 
 def _comprobar_claves(tabla, esperadas: tuple[str, ...], donde: str,

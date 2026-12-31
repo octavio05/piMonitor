@@ -31,7 +31,18 @@ class PruebasConfiguracion(unittest.TestCase):
         self.assertTrue(c.politica.es_fallo_conocido("viejo.service"))
 
     def test_el_ejemplo_es_valido(self):
-        cargar(RAIZ / "configuracion.ejemplo.toml")
+        c = cargar(RAIZ / "configuracion.ejemplo.toml")
+        self.assertIs(c.red_abierta, False)
+
+    def test_el_ejemplo_explica_bien_como_abrir_la_red(self):
+        """Basta con quitar la almohadilla de las dos líneas."""
+        texto = (RAIZ / "configuracion.ejemplo.toml").read_text(encoding="utf-8")
+        for linea in ("[red]", "abierta = true"):
+            self.assertEqual(texto.count("\n# " + linea), 1)
+            texto = texto.replace("\n# " + linea, "\n" + linea)
+        c = self.cargar(texto)
+        self.assertIs(c.red_abierta, True)
+        self.assertEqual(c.politica, cargar(RAIZ / "configuracion.ejemplo.toml").politica)
 
     def test_si_falta_el_archivo_indica_que_hacer(self):
         with self.assertRaisesRegex(ConfiguracionInvalida, "configuracion.ejemplo.toml"):
@@ -75,3 +86,32 @@ class PruebasConfiguracion(unittest.TestCase):
         for nombre, (texto, mensaje) in casos.items():
             with self.subTest(nombre), self.assertRaisesRegex(ConfiguracionInvalida, mensaje):
                 self.cargar(texto)
+
+    def test_red_abierta_o_cerrada(self):
+        for nombre, red, abierta in [("sin [red]", "", False), ("false", "[red]\nabierta = false", False),
+                                     ("true", "[red]\nabierta = true", True)]:
+            with self.subTest(nombre):
+                c = self.cargar(VALIDA + red)
+                self.assertIs(c.red_abierta, abierta)
+                self.assertEqual((c.destino_ssh, c.politica), ("yo@pi", self.cargar(VALIDA).politica))
+
+    def test_rechaza_una_red_no_valida(self):
+        casos = {
+            "vacía": ("[red]", r"Falta en \[red\]: abierta"),
+            "clave antigua": ('[red]\ndirecciones = ["192.168.1.10"]', r"Falta en \[red\]: abierta"),
+            "clave antigua además de la nueva": ('[red]\nabierta = true\ndirecciones = ["192.168.1.10"]',
+                                                 r"No reconozco en \[red\]: direcciones"),
+            "clave desconocida": ("[red]\nabierta = true\npuerto = 80", r"No reconozco en \[red\]: puerto"),
+            "errata en la sección": ("[redes]\nabierta = true", "No reconozco en el archivo: redes"),
+            "varias secciones": ("[[red]]\nabierta = true", r"\[red\] debe ser una sección"),
+        }
+        for valor in ("1", "0", "1.0", '"true"', '"false"', '""', "[]", "[true]", "{}"):
+            casos[f"abierta = {valor}"] = (f"[red]\nabierta = {valor}", "«abierta» debe ser true o false")
+        for nombre, (texto, mensaje) in casos.items():
+            with self.subTest(nombre), self.assertRaisesRegex(ConfiguracionInvalida, mensaje):
+                self.cargar(VALIDA + texto)
+
+    def test_rechaza_una_red_que_no_es_seccion(self):
+        for valor in ("true", "false", '"abierta"', "[]"):
+            with self.subTest(valor), self.assertRaisesRegex(ConfiguracionInvalida, r"\[red\] debe ser una sección"):
+                self.cargar(f"red = {valor}\n" + VALIDA)
